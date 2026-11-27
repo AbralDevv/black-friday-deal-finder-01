@@ -4,6 +4,8 @@
 import { deals } from './data.js';
 import {
   dollarsSaved,
+  formatChecked,
+  latestChecked,
   percentOff,
   renderDealGrid,
   renderDetailView,
@@ -14,7 +16,9 @@ import {
 
 const app = document.getElementById('app');
 const headerCount = document.getElementById('header-count');
+const headerChecked = document.getElementById('header-checked');
 if (headerCount) headerCount.textContent = `${deals.length} verified deals`;
+if (headerChecked) headerChecked.textContent = `Prices checked ${formatChecked(latestChecked(deals))}`;
 
 const VALID_SORTS = new Set(['pct', 'save', 'price', 'discount']);
 

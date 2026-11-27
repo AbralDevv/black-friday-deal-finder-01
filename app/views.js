@@ -31,6 +31,9 @@ export const formatChecked = (iso, short = false) =>
     hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC',
   }) + ' UTC';
 
+export const latestChecked = (all) =>
+  all.reduce((best, d) => (d.checked > best ? d.checked : best), all[0]?.checked || '');
+
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const byPct = (a, b) => percentOff(b) - percentOff(a) || dollarsSaved(b) - dollarsSaved(a);
 const hrefOf = (id) => `#/deal/${encodeURIComponent(id)}`;
@@ -115,9 +118,10 @@ export function renderResultBar(shown, total, st) {
 
 export function renderDealCard(d, all) {
   const sig = dealSignal(d);
-  const peers = crossStoreMatches(all, d);
+  const peers = crossStoreMatches(all, d).sort((a, b) => a.price - b.price);
   const href = hrefOf(d.id);
-  const peer = peers.length ? `<a class="peer" href="${href}">&#8644; Compare vs ${escape(peers[0].store)} (${usd(peers[0].price)})</a>` : '';
+  const more = peers.length > 1 ? ` +${peers.length - 1} more` : '';
+  const peer = peers.length ? `<a class="peer" href="${href}">&#8644; Compare vs ${escape(peers[0].store)} (${usd(peers[0].price)})${more}</a>` : '';
   return `<article class="card">
   <div class="ctop"><div class="row">${pill(`st st-${slug(d.store)}`, d.store)}${pill('cat', d.category)}</div>${pill(`sig s-${sig.code}`, sig.label)}</div>
   <h2 class="ctitle"><a href="${href}">${escape(d.title)}</a></h2>
@@ -141,18 +145,31 @@ export const renderListView = (all, shown, st) =>
 export function renderDetailView(d, all) {
   const sig = dealSignal(d);
   const peers = crossStoreMatches(all, d);
+  const cmpAll = [d, ...peers].sort((a, b) => a.price - b.price || (a.id === d.id ? -1 : 1));
+  const minP = cmpAll[0].price;
+  const nextHigher = cmpAll.find((p) => p.price > minP);
+  const tiedMin = cmpAll.filter((p) => p.price === minP).length;
   const cmp = peers.length ? `<section class="cmp">
-  <div class="cmp-hd"><h2>Same product, another store</h2><span>Cross-store price check</span></div>
-  <div class="cmp-grid">${[d, ...peers].sort((a, b) => a.price - b.price).map((x, i, arr) => {
+  <div class="cmp-hd"><h2>${cmpAll.length > 2 ? `Same product across ${cmpAll.length} stores` : 'Same product, another store'}</h2><span>Cross-store price check</span></div>
+  <div class="cmp-grid${cmpAll.length === 3 ? ' cmp-3' : ''}">${cmpAll.map((x) => {
     const cur = x.id === d.id;
-    const gap = usd(Math.round((arr[1].price - arr[0].price) * 100) / 100);
-    const note = i === 0
-      ? `<span class="best">Lowest price &middot; saves ${gap} more</span>`
-      : `<span class="diff">+${usd(Math.round((x.price - arr[0].price) * 100) / 100)} vs ${escape(arr[0].store)}</span>`;
+    let note;
+    if (x.price === minP) {
+      if (!nextHigher) {
+        note = '<span class="best">Matched lowest price</span>';
+      } else {
+        const gap = usd(Math.round((nextHigher.price - minP) * 100) / 100);
+        note = tiedMin > 1
+          ? `<span class="best">Tied lowest &middot; saves ${gap}</span>`
+          : `<span class="best">Lowest price &middot; saves ${gap} more</span>`;
+      }
+    } else {
+      note = `<span class="diff">+${usd(Math.round((x.price - minP) * 100) / 100)} vs ${escape(cmpAll[0].store)}</span>`;
+    }
     return `<div class="cmp-item${cur ? ' cur' : ''}">
       <div class="row">${pill(`st st-${slug(x.store)}`, x.store)}${cur ? '<span class="ctag">Viewing</span>' : ''}${note}</div>
       <div class="prow"><strong class="cmp-p">${usd(x.price)}</strong><s class="pwas">${usd(x.was)}</s><span class="pct">-${percentOff(x)}%</span></div>
-      <div class="cmeta">${escape(x.source)}</div>
+      <div class="cmeta">${formatChecked(x.checked, true)} &middot; ${escape(x.source)}</div>
       <div class="row">${cur ? '' : `<a class="btn btn-g" href="${hrefOf(x.id)}">View ${escape(x.store)} deal</a>`}${shopLink(x, `Shop ${x.store}`)}</div>
     </div>`;
   }).join('')}</div></section>` : '';
@@ -166,7 +183,9 @@ export function renderDetailView(d, all) {
     <dl class="facts">
       <dt>Store</dt><dd>${escape(d.store)}</dd><dt>Category</dt><dd>${escape(d.category)}</dd>
       <dt>Checked</dt><dd>${formatChecked(d.checked)}</dd><dt>Source</dt><dd>${escape(d.source)}</dd>
-      <dt>How to act</dt><dd>No code required &mdash; link opens ${escape(d.store)} search results to confirm live stock.</dd>
+      <dt>How to act</dt><dd>${d.direct
+        ? `No code required &mdash; link opens the product page at ${escape(d.store)} in a new tab.`
+        : `No code required &mdash; link opens ${escape(d.store)} search results to confirm live stock.`}</dd>
     </dl>
   </div>
   <aside class="hb">
@@ -175,7 +194,9 @@ export function renderDetailView(d, all) {
     <div class="mut">Usual price <s>${usd(d.was)}</s></div>
     <div class="row"><span class="pct">-${percentOff(d)}% OFF</span><span class="sp">Save ${usd(dollarsSaved(d))}</span></div>
     ${shopLink(d, `Shop at ${d.store}`, 'btn-lg')}
-    <div class="bnote">Opens ${escape(d.store)} search in a new tab</div>
+    <div class="bnote">${d.direct
+      ? `Opens the product page at ${escape(d.store)} in a new tab`
+      : `Opens ${escape(d.store)} search in a new tab`}</div>
   </aside>
 </article>
 ${cmp}
