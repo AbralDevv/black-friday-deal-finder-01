@@ -1638,7 +1638,7 @@ export const deals = [
     source: 'Best Buy product page + Mashable Best Buy + The Shortcut, checked 28 Nov 2026',
     condition: 'No code required — Best Buy online & local store pickup/delivery',
     lowProof: '',
-    recordNote: 'Record-low 98-inch TV markdown per The Shortcut & Best Buy (28 Nov)',
+    recordNote: 'Lowest tracked 2026 price ($1,700 off $2,499.99 MSRP) per Best Buy & The Shortcut (28 Nov)',
     msrpRef: 'MSRP $2,499.99 listed by Best Buy + Mashable Best Buy (27-28 Nov)',
     cyberMonday: false,
     cmVerified: 'active-28nov',

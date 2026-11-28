@@ -1,9 +1,10 @@
-// Deal Hawk v3 — hash routing (#/ and #/deal/<id>), query-preset parsing,
-// search/filter/sort/budget/Cyber Monday state, and window.__shotReady sync.
+// Deal Hawk v4 — hash routing (#/ and #/deal/<id>), query-preset parsing,
+// search/filter/sort/multi-store/budget/Cyber Monday state, and window.__shotReady sync.
 
 import { deals } from './data.js';
 import {
   budgetOf,
+  crossStoreMatches,
   dollarsSaved,
   formatChecked,
   latestChecked,
@@ -87,7 +88,11 @@ export function filterDeals(allDeals, state) {
     if (state.cm && !(d.cyberMonday === true && d.cmVerified === 'explicit')) return false;
     if (budget && budgetOf(d) !== budget) return false;
     if (catLower && String(d.category).toLowerCase() !== catLower) return false;
-    if (storeLower && String(d.store).toLowerCase() !== storeLower) return false;
+    if (storeLower === 'multi') {
+      if (crossStoreMatches(allDeals, d).length === 0) return false;
+    } else if (storeLower && String(d.store).toLowerCase() !== storeLower) {
+      return false;
+    }
     if (min > 0 && percentOff(d) < min) return false;
     if (q) {
       const hay = `${d.title} ${d.store} ${d.category} ${d.source} ${d.condition || ''}`.toLowerCase();

@@ -1,8 +1,8 @@
-// Deal Hawk v3 — Black Friday & Cyber Monday Deal Finder entry for black-friday-deal-finder-01 (Node 22, stdlib only).
+// Deal Hawk v4 — Black Friday & Cyber Monday Deal Finder entry for black-friday-deal-finder-01 (Node 22, stdlib only).
 // The static site lives in app/ (plain HTML, ES modules, and CSS with no build step and no runtime network requests):
 // 95 direct-link deals across 6 stores and 13 categories (re-checked 28 Nov 2026) with curated Top Picks,
 // evidence-backed deal signals (NEW LOW / STRONG / GOOD / FAIR), Markup Buster list-price verification,
-// 12 cross-store comparisons, 26 source-confirmed Cyber Monday deals, budget tiers, and responsive desktop/phone views.
+// 12 cross-store comparisons, 26 source-confirmed Cyber Monday deals, multi-store & budget filters, and responsive views.
 // This script copies app/ and screenshots/ into MAKEFUN_OUTPUT_DIR (or /output) and builds dossier.json via the
 // unchanged vendored vendor/makefun-frontend.ts library.
 //

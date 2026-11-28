@@ -1,5 +1,5 @@
-// Deal Hawk v3 — evidence-backed deal signals, Markup Buster, Top Picks curation,
-// budget/Cyber Monday filters, and HTML view builders. Every dynamic string is HTML-escaped.
+// Deal Hawk v4 — evidence-backed deal signals, Markup Buster, Top Picks curation,
+// multi-store/budget/Cyber Monday filters, and HTML view builders. Every dynamic string is HTML-escaped.
 
 export const escape = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -66,6 +66,15 @@ export function markupCheck(d, all) {
     const leadGap = Math.round((nextPeerPrice - d.price) * 100) / 100;
     const realPct = Math.max(0, Math.round((1 - d.price / minWas) * 100));
 
+    const inflatedMatch = peers.find((p) => minWas > 0 && p.was / minWas >= 1.12 && p.price > minPrice);
+    const inflatedPeer = inflatedMatch
+      ? {
+          store: inflatedMatch.store,
+          was: inflatedMatch.was,
+          wasGap: Math.round((inflatedMatch.was - minWas) * 100) / 100,
+        }
+      : null;
+
     if (wasRatio >= 1.12 && !isLowestStore) {
       return {
         status: 'inflated',
@@ -79,6 +88,7 @@ export function markupCheck(d, all) {
         wasGap,
         realPct,
         refStore: minWasItem.store,
+        inflatedPeer: null,
       };
     }
 
@@ -95,6 +105,7 @@ export function markupCheck(d, all) {
         wasGap,
         realPct,
         refStore: minWasItem.store,
+        inflatedPeer,
       };
     }
 
@@ -105,13 +116,15 @@ export function markupCheck(d, all) {
         : `+${usd(Math.round((d.price - minPrice) * 100) / 100)} vs best store`;
     const peerList = peers.map((p) => `${p.store} (${usd(p.was)})`).join(', ');
     const allMatchWas = peers.every((p) => Math.abs(p.was - d.was) <= 1);
-    const detail = allMatchWas
-      ? `Usual price ${usd(d.was)} matches ${peerList} — verified non-inflated list price.`
-      : `Usual price ${usd(d.was)} is at or below all peers (${peerList}) — verified non-inflated list price.`;
+    const detail = inflatedPeer
+      ? `Usual price ${usd(d.was)} is verified non-inflated; ${inflatedPeer.store} lists ${usd(inflatedPeer.was)} (+${usd(inflatedPeer.wasGap)} markup alert — rated FAIR).`
+      : allMatchWas
+        ? `Usual price ${usd(d.was)} matches ${peerList} — verified non-inflated list price.`
+        : `Usual price ${usd(d.was)} is at or below all peers (${peerList}) — verified non-inflated list price.`;
 
     return {
       status: 'verified',
-      badge: `${storePos} · Was checked vs ${peers.length} ${peers.length === 1 ? 'store' : 'stores'}`,
+      badge: `${storePos} · Was verified`,
       detail,
       peerCount: peers.length,
       isLowestStore,
@@ -121,13 +134,14 @@ export function markupCheck(d, all) {
       wasGap,
       realPct,
       refStore: minWasItem.store,
+      inflatedPeer,
     };
   }
 
   if (d.msrpRef) {
     return {
       status: 'msrp',
-      badge: `Was ${usd(d.was)} · ${d.msrpRef}`,
+      badge: `Was ${usd(d.was)} · MSRP verified`,
       detail: `Usual price ${usd(d.was)} cross-checked: ${d.msrpRef}.`,
       peerCount: 0,
       isLowestStore: false,
@@ -137,6 +151,7 @@ export function markupCheck(d, all) {
       wasGap: 0,
       realPct: percentOff(d),
       refStore: '',
+      inflatedPeer: null,
     };
   }
 
@@ -152,6 +167,7 @@ export function markupCheck(d, all) {
     wasGap: 0,
     realPct: percentOff(d),
     refStore: '',
+    inflatedPeer: null,
   };
 }
 
@@ -442,9 +458,11 @@ export function renderFilters(all, st) {
   };
 
   const opt = (v, l, sel) => `<option value="${escape(v)}"${sel ? ' selected' : ''}>${escape(l)}</option>`;
-  const storeOpts = tally((d) => d.store)
-    .map(([k, n]) => opt(k, `${k} (${n})`, st.store === k))
-    .join('');
+  const multiCount = all.filter((d) => crossStoreMatches(all, d).length > 0).length;
+  const storeOpts = [
+    opt('multi', `Multi-store (${multiCount})`, st.store === 'multi'),
+    ...tally((d) => d.store).map(([k, n]) => opt(k, `${k} (${n})`, st.store === k)),
+  ].join('');
   const minOpts = [
     [0, 'Any discount'],
     [20, '20%+ off'],
@@ -504,7 +522,7 @@ export function renderResultBar(shown, total, st = {}) {
     st.cm && 'Cyber Monday',
     st.budget && `Budget: ${escape(budgetLabel)}`,
     st.cat && `Category: ${escape(st.cat)}`,
-    st.store && `Store: ${escape(st.store)}`,
+    st.store && `Store: ${escape(st.store === 'multi' ? 'Multi-store' : st.store)}`,
     st.min > 0 && `Min: ${escape(st.min)}%+ off`,
   ].filter(Boolean);
 
@@ -518,6 +536,42 @@ export function renderResultBar(shown, total, st = {}) {
   return `<div class="res-bar"><div class="res-left">Showing <strong>${shown}</strong> of ${total} deals${cmNote}</div>${right}</div>`;
 }
 
+export function compactCardProof(d, sig, markup, peers, hero = false) {
+  if (markup.status === 'inflated') {
+    return hero
+      ? `Markup alert: Was +${usd(markup.wasGap)} vs ${markup.refStore} (${markup.realPct}% real off)`
+      : `Markup alert: Was +${usd(markup.wasGap)} vs ${markup.refStore}`;
+  }
+
+  let base = String(sig.proof || '');
+  base = base
+    .replace(/^First time ever below (\$[\d,]+) for a new pair per ([^(]+) \(([^)]+)\)$/i, (_, p, src, dt) => `${src.trim()} ${dt.trim()}: first <${p}`)
+    .replace(/^All-time low \((\$[\d,.]+),[^)]+\) per ([^(]+) \(([^)]+)\)$/i, (_, p, src, dt) => `${src.trim()} ${dt.trim()}: ${p} all-time low`)
+    .replace(/^Lowest tracked 2026 price \((\$[\d,.]+ off) \$[\d,.]+ MSRP\) per ([^(]+) \(([^)]+)\)$/i, (_, off, src, dt) => `Lowest tracked 2026 (${off} MSRP) · ${src.trim()} (${dt.trim()})`)
+    .replace(/^Lowest price ever per ([^+]+)\+ all-time low per ([^(]+) \(([^)]+)\)$/i, (_, a, b, dt) => `${a.trim()} & ${b.trim()} (${dt.trim()}): all-time low`);
+
+  if (peers.length > 0 && markup.status === 'verified') {
+    const groupCount = peers.length + 1;
+    if (base.startsWith('Lowest of')) {
+      const storePart = hero && peers[0]
+        ? base.replace(' vs next', ` vs ${peers[0].store}`)
+        : base.replace(' vs next', '');
+      return `${storePart} · Was verified`;
+    }
+    if (!base.includes('Was verified') && !base.includes('Lowest of') && !base.includes('Tied lowest')) {
+      const pos = markup.isStrictLowest
+        ? `Lowest of ${groupCount} stores`
+        : markup.isLowestStore
+          ? `Tied lowest (${groupCount} stores)`
+          : '';
+      if (hero) return [base, pos, 'Was verified'].filter(Boolean).join(' · ');
+      return pos ? `${base} · ${pos}` : base;
+    }
+  }
+
+  return base;
+}
+
 export function renderDealCard(d, all, hero = false) {
   const sig = evidenceSignal(d, all);
   const markup = markupCheck(d, all);
@@ -529,29 +583,27 @@ export function renderDealCard(d, all, hero = false) {
     ? `<a class="peer" href="${href}">&#8644; Compare vs ${escape(peers[0].store)} (${usd(peers[0].price)})${more}</a>`
     : '';
 
-  const pickWhy = d.topPick && d.pickReason
-    ? `<div class="pick-why">&#9733; ${escape(d.pickReason)}</div>`
+  const pickText = d.topPick && d.pickReason
+    ? (hero ? d.pickReason : d.pickReason.split(/\s[·—]\s/)[0])
     : '';
+  const pickWhy = pickText ? `<div class="pick-why">&#9733; ${escape(pickText)}</div>` : '';
 
-  const icon = markup.status === 'inflated' ? '&#9888;' : sig.code === 'new-low' || markup.status === 'verified' ? '&#10003;' : '&bull;';
-  let evText = sig.proof;
-  if (peers.length && markup.badge && markup.badge !== sig.proof) {
-    const mkSuffix = markup.badge.includes(' · ') ? markup.badge.split(' · ').slice(1).join(' · ') : markup.badge;
-    if (sig.proof.startsWith('Lowest of') && mkSuffix) {
-      evText = `${sig.proof} · ${mkSuffix}`;
-    } else if (!sig.proof.includes(markup.badge)) {
-      evText = `${sig.proof} · ${markup.badge}`;
-    }
-  }
-  const evCls = markup.status === 'inflated' ? 'ev-line ev-warn' : sig.code === 'new-low' ? 'ev-line ev-low' : 'ev-line';
+  const isInflated = markup.status === 'inflated';
+  const icon = isInflated ? '&#9888;' : sig.code === 'new-low' || markup.status === 'verified' ? '&#10003;' : '&bull;';
+  const evText = compactCardProof(d, sig, markup, peers, hero);
+  const evCls = isInflated ? 'ev-line ev-warn' : sig.code === 'new-low' ? 'ev-line ev-low' : 'ev-line';
   const evLine = `<div class="${evCls}">${icon} ${escape(evText)}</div>`;
 
   const condNote = hero && !peers.length && d.condition
     ? `<div class="cond-line">${escape(d.condition)}</div>`
     : '';
 
-  return `<article class="card${hero ? ' hero-card' : ''}">
-  <div class="ctop"><div class="row">${pill(`st st-${slug(d.store)}`, d.store)}${pill('cat', d.category)}${renderCyberBadge(d)}</div>${pill(`sig s-${sig.code}`, sig.label)}</div>
+  const sigGroup = isInflated
+    ? `<div class="row sig-group"><span class="pill mk-alert-pill">&#9888; MARKUP +${usd(markup.wasGap)}</span>${pill(`sig s-${sig.code} sig-warn`, sig.label)}</div>`
+    : pill(`sig s-${sig.code}`, sig.label);
+
+  return `<article class="card${hero ? ' hero-card' : ''}${isInflated ? ' card-warn' : ''}">
+  <div class="ctop"><div class="row">${pill(`st st-${slug(d.store)}`, d.store)}${pill('cat', d.category)}${renderCyberBadge(d)}</div>${sigGroup}</div>
   <h2 class="ctitle"><a href="${href}">${escape(d.title)}</a></h2>
   <div class="prow"><span class="pnow">${usd(d.price)}</span><s class="pwas">${usd(d.was)}</s><span class="pct">-${percentOff(d)}%</span><span class="save">Save ${usd(dollarsSaved(d))}</span></div>
   ${pickWhy}
@@ -599,11 +651,13 @@ export function renderDetailView(d, all) {
 
   const cmp = peers.length
     ? `<section class="cmp">
-  <div class="cmp-hd"><h2>${cmpAll.length > 2 ? `Same product across ${cmpAll.length} stores` : 'Same product, another store'}</h2><span>Direct product-page cross-check</span></div>
+  <div class="cmp-hd"><h2>${cmpAll.length > 2 ? `Same product across ${cmpAll.length} stores` : 'Same product, another store'}</h2><span>Direct product-page cross-check &middot; Markup Buster active</span></div>
   <div class="cmp-grid${cmpAll.length === 3 ? ' cmp-3' : ''}">${cmpAll
     .map((x) => {
       const cur = x.id === d.id;
       const mk = markupCheck(x, all);
+      const xSig = evidenceSignal(x, all);
+      const isInflated = mk.status === 'inflated';
       let note;
       if (x.price === minP) {
         if (!nextHigher) {
@@ -612,15 +666,18 @@ export function renderDetailView(d, all) {
           const gap = usd(Math.round((nextHigher.price - minP) * 100) / 100);
           note = tiedMin > 1
             ? `<span class="best">Tied lowest &middot; saves ${gap}</span>`
-            : `<span class="best">Lowest price &middot; saves ${gap} more</span>`;
+            : `<span class="best">Lowest &middot; saves ${gap}</span>`;
         }
       } else {
         note = `<span class="diff">+${usd(Math.round((x.price - minP) * 100) / 100)} vs ${escape(cmpAll[0].store)}</span>`;
       }
-      return `<div class="cmp-item${cur ? ' cur' : ''}${mk.status === 'inflated' ? ' mk-warn' : ''}">
-      <div class="row">${pill(`st st-${slug(x.store)}`, x.store)}${cur ? '<span class="ctag">Viewing</span>' : ''}${note}</div>
+      const mkBlock = isInflated
+        ? `<div class="mk-alert-row"><span class="pill mk-alert-pill">&#9888; MARKUP ALERT +${usd(mk.wasGap)}</span><span class="mk-alert-sub">Real off: ${mk.realPct}% vs ${escape(mk.refStore)} ${usd(mk.minWas)}</span></div>`
+        : `<div class="mk-line"><strong>${escape(mk.badge)}</strong></div>`;
+      return `<div class="cmp-item${cur ? ' cur' : ''}${isInflated ? ' mk-warn' : ''}">
+      <div class="ctop"><div class="row">${pill(`st st-${slug(x.store)}`, x.store)}${cur ? '<span class="ctag">Viewing</span>' : ''}${note}</div>${pill(`sig s-${xSig.code}${isInflated ? ' sig-warn' : ''}`, xSig.label)}</div>
       <div class="prow"><strong class="cmp-p">${usd(x.price)}</strong><s class="pwas">${usd(x.was)}</s><span class="pct">-${percentOff(x)}%</span></div>
-      <div class="mk-line"><strong>${escape(mk.badge)}</strong></div>
+      ${mkBlock}
       <div class="cmeta">${formatChecked(x.checked, true)} &middot; Direct product page &middot; ${escape(x.source)}</div>
       <div class="row">${cur ? '' : `<a class="btn btn-g" href="${hrefOf(x.id)}">View ${escape(x.store)} deal</a>`}${shopLink(x, `Shop ${x.store}`)}</div>
     </div>`;
@@ -636,11 +693,16 @@ export function renderDetailView(d, all) {
   const pickBanner = d.topPick && d.pickReason
     ? `<div class="pick-why detail-why">&#9733; Top Pick: ${escape(d.pickReason)}</div>`
     : '';
+  const mkAlertBadge = markup.status === 'inflated'
+    ? `<span class="pill mk-alert-pill">&#9888; MARKUP ALERT +${usd(markup.wasGap)}</span>`
+    : markup.inflatedPeer
+      ? `<span class="pill mk-alert-pill">&#9888; ${escape(markup.inflatedPeer.store)} MARKUP ALERT +${usd(markup.inflatedPeer.wasGap)}</span>`
+      : '';
 
   return `<nav class="dnav"><a class="back" href="#/">&larr; All ${all.length} direct-link deals</a><span class="mut">${escape(d.category)} &rsaquo; ${escape(d.store)}</span></nav>
 <article class="hero">
   <div class="hm">
-    <div class="row">${pill(`st st-${slug(d.store)}`, d.store)}${pill('cat', d.category)}${renderCyberBadge(d, true)}${pill(`sig s-${sig.code}`, sig.label)}</div>
+    <div class="row">${pill(`st st-${slug(d.store)}`, d.store)}${pill('cat', d.category)}${renderCyberBadge(d, true)}${pill(`sig s-${sig.code}${markup.status === 'inflated' ? ' sig-warn' : ''}`, sig.label)}</div>
     <h1 class="dtitle">${escape(d.title)}</h1>
     ${pickBanner}
     <div class="verdict s-${sig.code}">
@@ -648,7 +710,7 @@ export function renderDetailView(d, all) {
       <p>${escape(sig.why)}</p>
     </div>
     <section class="markup-box mk-${markup.status}">
-      <div class="mk-hd"><strong>Markup Buster</strong><span>${escape(markup.badge)}</span></div>
+      <div class="mk-hd"><div class="row"><strong>Markup Buster</strong>${mkAlertBadge}</div><span>${escape(markup.badge)}</span></div>
       <p>${escape(markup.detail)}</p>
     </section>
     <dl class="facts">

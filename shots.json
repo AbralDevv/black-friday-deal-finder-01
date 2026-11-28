@@ -1,6 +1,6 @@
 [
   { "file": "1-deals.jpg", "path": "#/", "viewport": { "width": 1280, "height": 800 } },
-  { "file": "2-deal.jpg", "path": "#/deal/airpods-pro-3-amazon", "viewport": { "width": 1280, "height": 800 } },
+  { "file": "2-deal.jpg", "path": "#/deal/beats-studio-pro-walmart", "viewport": { "width": 1280, "height": 800 } },
   { "file": "3-deal-phone.jpg", "path": "#/deal/hisense-98-qd5-bestbuy", "viewport": { "width": 390, "height": 844 } },
-  { "file": "4-filtered.jpg", "path": "#/?budget=50-200&cm=1", "viewport": { "width": 1280, "height": 800 } }
+  { "file": "4-filtered.jpg", "path": "#/?q=headphones&cat=Audio&store=multi&min=40&sort=save", "viewport": { "width": 1280, "height": 800 } }
 ]
