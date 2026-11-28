@@ -1,6 +1,6 @@
 [
   { "file": "1-deals.jpg", "path": "#/", "viewport": { "width": 1280, "height": 800 } },
   { "file": "2-deal.jpg", "path": "#/deal/airpods-pro-3-amazon", "viewport": { "width": 1280, "height": 800 } },
-  { "file": "3-deal-phone.jpg", "path": "#/deal/switch-2-bundle-target", "viewport": { "width": 390, "height": 844 } },
-  { "file": "4-filtered.jpg", "path": "#/?cat=Audio&min=40", "viewport": { "width": 1280, "height": 800 } }
+  { "file": "3-deal-phone.jpg", "path": "#/deal/hisense-98-qd5-bestbuy", "viewport": { "width": 390, "height": 844 } },
+  { "file": "4-filtered.jpg", "path": "#/?budget=50-200&cm=1", "viewport": { "width": 1280, "height": 800 } }
 ]

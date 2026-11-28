@@ -1,12 +1,14 @@
-// Hash routing (#/ and #/deal/<id>), query-preset parsing, search/filter/sort state,
-// and window.__shotReady synchronization for Deal Hawk.
+// Deal Hawk v3 — hash routing (#/ and #/deal/<id>), query-preset parsing,
+// search/filter/sort/budget/Cyber Monday state, and window.__shotReady sync.
 
 import { deals } from './data.js';
 import {
+  budgetOf,
   dollarsSaved,
   formatChecked,
   latestChecked,
   percentOff,
+  pickTopDeals,
   renderDealGrid,
   renderDetailView,
   renderListView,
@@ -17,68 +19,130 @@ import {
 const app = document.getElementById('app');
 const headerCount = document.getElementById('header-count');
 const headerChecked = document.getElementById('header-checked');
-if (headerCount) headerCount.textContent = `${deals.length} verified deals`;
-if (headerChecked) headerChecked.textContent = `Prices checked ${formatChecked(latestChecked(deals))}`;
 
-const VALID_SORTS = new Set(['pct', 'save', 'price', 'discount']);
+if (headerCount) headerCount.textContent = `${deals.length} Direct-Link Deals`;
+if (headerChecked) headerChecked.textContent = `Checked ${formatChecked(latestChecked(deals))}`;
+
+const VALID_SORTS = new Set(['top', 'pct', 'save', 'price', 'discount']);
+const VALID_BUDGETS = new Set(['under-50', '50-200', '200-plus']);
+const DEFAULT_SORT = 'top';
 
 export function parseHashRoute(hash) {
   const clean = (hash || '#/').replace(/^#/, '');
   const [rawPath, rawQuery = ''] = clean.split('?');
   const path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+
   const dealMatch = path.match(/^\/deal\/([^/]+)$/);
   if (dealMatch) {
-    return { view: 'deal', id: decodeURIComponent(dealMatch[1]) };
+    let id = dealMatch[1];
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      /* retain raw slug if malformed */
+    }
+    return { view: 'deal', id };
   }
+
   const params = new URLSearchParams(rawQuery);
   const rawMin = Number(params.get('min') || 0);
-  const rawSort = params.get('sort') || 'pct';
+  const rawSort = params.get('sort') || DEFAULT_SORT;
+  const rawBudget = params.get('budget') || '';
+  const rawCat = params.get('cat') || '';
+
   return {
     view: 'list',
     state: {
       q: params.get('q') || '',
-      cat: params.get('cat') || '',
+      cat: rawCat.toLowerCase() === 'all' ? '' : rawCat,
       store: params.get('store') || '',
       min: Number.isFinite(rawMin) && rawMin > 0 ? rawMin : 0,
-      sort: VALID_SORTS.has(rawSort) ? rawSort : 'pct',
+      sort: VALID_SORTS.has(rawSort) ? rawSort : DEFAULT_SORT,
+      budget: VALID_BUDGETS.has(rawBudget) ? rawBudget : '',
+      cm: params.get('cm') === '1',
     },
   };
 }
 
+export function budgetCounts(all) {
+  const counts = { 'under-50': 0, '50-200': 0, '200-plus': 0 };
+  for (const d of all) {
+    const key = budgetOf(d);
+    if (key in counts) counts[key] += 1;
+  }
+  return counts;
+}
+
+export function cmCount(all) {
+  return all.filter((d) => d.cyberMonday === true && d.cmVerified === 'explicit').length;
+}
+
 export function filterDeals(allDeals, state) {
-  const q = state.q.trim().toLowerCase();
-  const catLower = state.cat.trim().toLowerCase();
-  const storeLower = state.store.trim().toLowerCase();
+  const q = (state.q || '').trim().toLowerCase();
+  const catLower = (state.cat || '').trim().toLowerCase();
+  const storeLower = (state.store || '').trim().toLowerCase();
+  const min = Number(state.min) || 0;
+  const budget = state.budget || '';
+
   return allDeals.filter((d) => {
-    if (catLower && d.category.toLowerCase() !== catLower) return false;
-    if (storeLower && d.store.toLowerCase() !== storeLower) return false;
-    if (state.min > 0 && percentOff(d) < state.min) return false;
-    if (q && !`${d.title} ${d.store} ${d.category} ${d.source}`.toLowerCase().includes(q)) return false;
+    if (state.cm && !(d.cyberMonday === true && d.cmVerified === 'explicit')) return false;
+    if (budget && budgetOf(d) !== budget) return false;
+    if (catLower && String(d.category).toLowerCase() !== catLower) return false;
+    if (storeLower && String(d.store).toLowerCase() !== storeLower) return false;
+    if (min > 0 && percentOff(d) < min) return false;
+    if (q) {
+      const hay = `${d.title} ${d.store} ${d.category} ${d.source} ${d.condition || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
 }
 
-export function sortDeals(list, sortKey) {
+export function sortDeals(list, sortKey, all = deals) {
   const out = [...list];
   if (sortKey === 'price') {
-    out.sort((a, b) => a.price - b.price || percentOff(b) - percentOff(a));
-  } else if (sortKey === 'save') {
-    out.sort((a, b) => dollarsSaved(b) - dollarsSaved(a) || percentOff(b) - percentOff(a));
-  } else if (sortKey === 'discount') {
-    out.sort((a, b) => percentOff(b) * dollarsSaved(b) - percentOff(a) * dollarsSaved(a));
-  } else {
-    out.sort((a, b) => percentOff(b) - percentOff(a) || dollarsSaved(b) - dollarsSaved(a));
+    return out.sort((a, b) => a.price - b.price || percentOff(b) - percentOff(a));
   }
-  return out;
+  if (sortKey === 'save') {
+    return out.sort((a, b) => dollarsSaved(b) - dollarsSaved(a) || percentOff(b) - percentOff(a));
+  }
+  if (sortKey === 'discount') {
+    return out.sort((a, b) => percentOff(b) * dollarsSaved(b) - percentOff(a) * dollarsSaved(a));
+  }
+  if (sortKey === 'pct') {
+    return out.sort((a, b) => percentOff(b) - percentOff(a) || dollarsSaved(b) - dollarsSaved(a));
+  }
+
+  const picks = pickTopDeals(all, 12);
+  const rank = new Map(picks.map((d, idx) => [d.id, idx]));
+  const tail = Number.MAX_SAFE_INTEGER;
+  return out.sort((a, b) => {
+    const ra = rank.has(a.id) ? rank.get(a.id) : tail;
+    const rb = rank.has(b.id) ? rank.get(b.id) : tail;
+    if (ra !== rb) return ra - rb;
+    return percentOff(b) - percentOff(a) || dollarsSaved(b) - dollarsSaved(a);
+  });
+}
+
+function anyFilterActive(state) {
+  return Boolean(
+    (state.q || '').trim() ||
+    state.cat ||
+    state.store ||
+    Number(state.min) > 0 ||
+    state.budget ||
+    state.cm
+  );
 }
 
 function buildListHash(state) {
   const params = new URLSearchParams();
-  if (state.q.trim()) params.set('q', state.q.trim());
+  if ((state.q || '').trim()) params.set('q', state.q.trim());
   if (state.cat) params.set('cat', state.cat);
   if (state.store) params.set('store', state.store);
-  if (state.min > 0) params.set('min', String(state.min));
-  if (state.sort && state.sort !== 'pct') params.set('sort', state.sort);
+  if (Number(state.min) > 0) params.set('min', String(state.min));
+  if (state.budget) params.set('budget', state.budget);
+  if (state.cm) params.set('cm', '1');
+  if (state.sort && state.sort !== DEFAULT_SORT) params.set('sort', state.sort);
   const qs = params.toString();
   return qs ? `#/?${qs}` : '#/';
 }
@@ -96,14 +160,39 @@ function wireListControls(state) {
   const resultsRegion = app.querySelector('#results-region');
 
   const refreshResults = () => {
-    const shown = sortDeals(filterDeals(deals, state), state.sort);
-    resultsRegion.innerHTML = `${renderResultBar(shown.length, deals.length, state)}${renderDealGrid(shown, deals)}`;
-    syncHash(state);
-    for (const chip of app.querySelectorAll('.chip')) {
-      const active = chip.dataset.cat === state.cat;
+    const shown = sortDeals(filterDeals(deals, state), state.sort, deals);
+    const hidden = anyFilterActive(state);
+    const allHeading = hidden ? '' : `<div class="all-hd"><h2>All ${deals.length} Direct-Link Deals</h2></div>`;
+
+    if (resultsRegion) {
+      resultsRegion.innerHTML = `${allHeading}${renderResultBar(shown.length, deals.length, state)}${renderDealGrid(shown, deals)}`;
+    }
+
+    const topPicks = app.querySelector('.top-picks');
+    if (topPicks) {
+      topPicks.hidden = hidden;
+      topPicks.classList.toggle('is-hidden', hidden);
+    }
+
+    for (const chip of app.querySelectorAll('.chip[data-cat]')) {
+      const active = (chip.dataset.cat || '') === state.cat;
       chip.classList.toggle('active', active);
       chip.setAttribute('aria-pressed', String(active));
     }
+
+    for (const chip of app.querySelectorAll('[data-budget]')) {
+      const active = (chip.dataset.budget || '') === state.budget;
+      chip.classList.toggle('active', active);
+      chip.setAttribute('aria-pressed', String(active));
+    }
+
+    for (const chip of app.querySelectorAll('[data-cm]')) {
+      const active = Boolean(state.cm);
+      chip.classList.toggle('active', active);
+      chip.setAttribute('aria-pressed', String(active));
+    }
+
+    syncHash(state);
   };
 
   const resetAll = () => {
@@ -111,55 +200,89 @@ function wireListControls(state) {
     state.cat = '';
     state.store = '';
     state.min = 0;
-    state.sort = 'pct';
-    qInput.value = '';
-    storeSelect.value = '';
-    minSelect.value = '0';
-    sortSelect.value = 'pct';
+    state.budget = '';
+    state.cm = false;
+    state.sort = DEFAULT_SORT;
+    if (qInput) qInput.value = '';
+    if (storeSelect) storeSelect.value = '';
+    if (minSelect) minSelect.value = '0';
+    if (sortSelect) sortSelect.value = DEFAULT_SORT;
     refreshResults();
   };
 
-  qInput.addEventListener('input', () => {
-    state.q = qInput.value;
-    refreshResults();
-  });
-  storeSelect.addEventListener('change', () => {
-    state.store = storeSelect.value;
-    refreshResults();
-  });
-  minSelect.addEventListener('change', () => {
-    state.min = Number(minSelect.value) || 0;
-    refreshResults();
-  });
-  sortSelect.addEventListener('change', () => {
-    state.sort = sortSelect.value;
-    refreshResults();
-  });
+  if (qInput) {
+    qInput.addEventListener('input', () => {
+      state.q = qInput.value;
+      refreshResults();
+    });
+  }
+  if (storeSelect) {
+    storeSelect.addEventListener('change', () => {
+      state.store = storeSelect.value;
+      refreshResults();
+    });
+  }
+  if (minSelect) {
+    minSelect.addEventListener('change', () => {
+      state.min = Number(minSelect.value) || 0;
+      refreshResults();
+    });
+  }
+  if (sortSelect) {
+    sortSelect.addEventListener('change', () => {
+      state.sort = VALID_SORTS.has(sortSelect.value) ? sortSelect.value : DEFAULT_SORT;
+      refreshResults();
+    });
+  }
+
   app.onclick = (event) => {
-    const chip = event.target.closest('.chip');
-    if (chip) {
-      state.cat = chip.dataset.cat || '';
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+
+    const budgetChip = target.closest('[data-budget]');
+    if (budgetChip) {
+      const key = budgetChip.dataset.budget || '';
+      state.budget = state.budget === key ? '' : key;
       refreshResults();
       return;
     }
-    if (event.target.closest('[data-clear]')) resetAll();
+
+    const cmChip = target.closest('[data-cm]');
+    if (cmChip) {
+      state.cm = !state.cm;
+      refreshResults();
+      return;
+    }
+
+    const catChip = target.closest('.chip[data-cat]');
+    if (catChip) {
+      state.cat = catChip.dataset.cat || '';
+      refreshResults();
+      return;
+    }
+
+    if (target.closest('[data-clear]')) resetAll();
   };
 }
 
 export function render() {
   window.__shotReady = false;
   app.onclick = null;
+
   const route = parseHashRoute(location.hash);
   if (route.view === 'deal') {
     const found = deals.find((d) => d.id === route.id);
     document.title = `${found ? found.title : 'Not found'} — Deal Hawk`;
     app.innerHTML = found ? renderDetailView(found, deals) : renderMissing();
   } else {
-    document.title = 'Deal Hawk — Black Friday Deal Finder';
-    const shown = sortDeals(filterDeals(deals, route.state), route.state.sort);
-    app.innerHTML = renderListView(deals, shown, route.state);
-    wireListControls(route.state);
+    document.title = 'Deal Hawk — Black Friday & Cyber Monday Deal Finder';
+    const state = route.state;
+    const shown = sortDeals(filterDeals(deals, state), state.sort, deals);
+    const picksHidden = anyFilterActive(state);
+    app.innerHTML = renderListView(deals, shown, state, picksHidden);
+    wireListControls(state);
   }
+
   window.scrollTo(0, 0);
   window.__shotReady = true;
 }

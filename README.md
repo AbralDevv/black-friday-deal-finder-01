@@ -8,10 +8,10 @@ A static deal finder of real Black Friday and Cyber Monday deals, checked live. 
 
 ## What it is
 
-- **96 verified deals** across **6 stores** and **13 categories** — every deal checked against the live store page.
-- **19 product-page links** (all verified live) and **12 cross-store price comparisons** for the same product at different stores.
-- **Search, filter and sort** — by store, category, discount and price.
-- **Deal signal** — each deal shows a clear signal (real saving vs. regular price) so you can tell a genuine deal from a fake markdown at a glance.
+- **95 direct-link deals** across **6 stores** and **13 categories** — 100% direct store product pages re-checked 28 Nov 2026 (0 search links).
+- **12 cross-store price comparisons** with **Markup Buster** list-price verification (flagging inflated usual prices automatically) and **26 source-confirmed Cyber Monday deals**.
+- **Curated Top Picks** (12 flagship deals with 1-line reasons), plus **search, store, category, discount, Cyber Monday, and budget filters** (`Under $50`, `$50–200`, `$200+`).
+- **Evidence-backed Deal Signals** — `NEW LOW` is awarded only with explicit source record proof or a strict cross-store lowest price, separating genuine lows from routine or inflated sales.
 
 ## How to run
 
